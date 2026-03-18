@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Kairos Realm: Origins</title>
+<style>
+body{margin:0;background:#000;overflow:hidden}
+canvas{display:block;margin:auto;image-rendering:pixelated}
+</style>
+</head>
+<body>
+<canvas id="c" width="800" height="480"></canvas>
+<script>
+const c=document.getElementById("c"),x=c.getContext("2d");
+const T=32,W=60,H=45;
+
+// ===== MAP =====
+let map=[];
+for(let y=0;y<H;y++){
+ let r=[];
+ for(let i=0;i<W;i++){
+  r.push((y==0||i==0||y==H-1||i==W-1||Math.random()<0.07)?1:0);
+ }
+ map.push(r);
+}
+
+// ===== HERO =====
+function hero(x,y,col){
+ return{
+  x,y,col,
+  hp:100,maxHp:100,
+  atk:8,def:3,
+  inv:[],
+  weapon:{name:"Sword",atk:3,lv:1},
+  armor:{name:"Cloth",def:2,lv:1}
+ }
+}
+let P=[hero(2,2,"cyan"),hero(4,4,"orange")];
+
+// ===== NPC & ENEMY =====
+let npc={x:12,y:10,text:"Ambil ini, traveler.",given:false};
+let enemies=[
+ {x:15,y:14,hp:40,atk:6,def:2,name:"Bandit"}
+];
+
+// ===== ITEMS =====
+let items=[
+ {x:10,y:8,name:"Ore"},
+ {x:14,y:12,name:"Potion"}
+];
+
+// ===== STATE =====
+let state="world"; // world | battle
+let turn=0,curEnemy=null;
+let cam={x:0,y:0};
+let dialog="";
+
+// ===== INPUT =====
+let k={};
+onkeydown=e=>k[e.key]=true;
+onkeyup=e=>k[e.key]=false;
+
+// ===== UTIL =====
+function can(x,y){return map[y]&&map[y][x]==0}
+function move(p,dx,dy){
+ let nx=p.x+dx,ny=p.y+dy;
+ if(can(nx,ny)){p.x=nx;p.y=ny}
+}
+
+// ===== WORLD SYSTEM =====
+function interact(p){
+ if(Math.abs(p.x-npc.x)<=1 && Math.abs(p.y-npc.y)<=1){
+  if(!npc.given){
+   dialog=npc.text;
+   p.inv.push("Ore");
+   npc.given=true;
+  } else dialog="NPC: Hati-hati di luar.";
+ }
+}
+
+function pickup(p){
+ items=items.filter(i=>{
+  if(i.x==p.x && i.y==p.y){p.inv.push(i.name);return false}
+  return true;
+ });
+}
+
+// ===== ENCOUNTER =====
+function checkEncounter(p){
+ for(let e of enemies){
+  if(e.x==p.x && e.y==p.y){
+   state="battle";
+   curEnemy={...e}; // copy
+   turn=0;
+  }
+ }
+}
+
+// ===== BATTLE =====
+function playerAttack(p){
+ let dmg = (p.atk + p.weapon.atk) - curEnemy.def;
+ if(dmg<1)dmg=1;
+ curEnemy.hp-=dmg;
+ if(curEnemy.hp<=0){endBattle(true);return}
+ turn=1;
+}
+
+function enemyAttack(){
+ let target=P[0]; // simple AI target P1
+ let dmg = curEnemy.atk - (target.def + target.armor.def);
+ if(dmg<1)dmg=1;
+ target.hp-=dmg;
+ if(target.hp<=0){endBattle(false);return}
+ turn=0;
+}
+
+function endBattle(win){
+ if(win){
+  dialog="Musuh kalah! +Ore";
+  P[0].inv.push("Ore");
+ } else {
+  dialog="Kamu kalah...";
+ }
+ state="world";
+}
+
+// ===== UPGRADE =====
+function upgrade(p){
+ let i=p.inv.indexOf("Ore");
+ if(i!=-1){
+  p.inv.splice(i,1);
+  p.weapon.lv++;
+  p.weapon.atk+=2;
+ }
+}
+
+// ===== SAVE/LOAD =====
+function save(){
+ localStorage.setItem("kairos_save",JSON.stringify(P));
+ dialog="Game Saved";
+}
+function load(){
+ let d=localStorage.getItem("kairos_save");
+ if(d){P=JSON.parse(d);dialog="Loaded"}
+}
+
+// ===== UPDATE =====
+function update(){
+ if(state=="world"){
+  let p1=P[0],p2=P[1];
+
+  if(k["ArrowUp"])move(p1,0,-1);
+  if(k["ArrowDown"])move(p1,0,1);
+  if(k["ArrowLeft"])move(p1,-1,0);
+  if(k["ArrowRight"])move(p1,1,0);
+  if(k["Enter"]){interact(p1);k["Enter"]=false;}
+  if(k["Shift"]){upgrade(p1);k["Shift"]=false;}
+
+  if(k["w"])move(p2,0,-1);
+  if(k["s"])move(p2,0,1);
+  if(k["a"])move(p2,-1,0);
+  if(k["d"])move(p2,1,0);
+  if(k["f"]){interact(p2);k["f"]=false;}
+
+  if(k["1"]){save();k["1"]=false;}
+  if(k["2"]){load();k["2"]=false;}
+
+  P.forEach(p=>{pickup(p);checkEncounter(p);});
+
+  cam.x=p1.x*T-c.width/2;
+  cam.y=p1.y*T-c.height/2;
+ }
+
+ else if(state=="battle"){
+  if(turn==0){
+   if(k["/"]){playerAttack(P[0]);k["/"]=false;}
+   if(k["g"]){playerAttack(P[1]);k["g"]=false;}
+  } else {
+   enemyAttack();
+  }
+ }
+}
+
+// ===== DRAW =====
+function draw(){
+ x.clearRect(0,0,c.width,c.height);
+
+ if(state=="world"){
+  x.save();
+  x.translate(-cam.x,-cam.y);
+
+  for(let y=0;y<H;y++){
+   for(let i=0;i<W;i++){
+    x.fillStyle=map[y][i]?"#333":"#145a32";
+    x.fillRect(i*T,y*T,T,T);
+   }
+  }
+
+  // items
+  x.fillStyle="pink";
+  items.forEach(i=>x.fillRect(i.x*T+8,i.y*T+8,16,16));
+
+  // npc
+  x.fillStyle="yellow";
+  x.fillRect(npc.x*T,npc.y*T,T,T);
+
+  // enemy
+  x.fillStyle="red";
+  enemies.forEach(e=>x.fillRect(e.x*T,e.y*T,T,T));
+
+  // players
+  P.forEach(p=>{
+   x.fillStyle=p.col;
+   x.fillRect(p.x*T,p.y*T,T,T);
+  });
+
+  x.restore();
+ }
+
+ // ===== BATTLE UI =====
+ if(state=="battle"){
+  x.fillStyle="black";
+  x.fillRect(0,0,c.width,c.height);
+
+  x.fillStyle="white";
+  x.fillText("BATTLE!",350,50);
+
+  x.fillText("Enemy HP: "+curEnemy.hp,300,100);
+  x.fillText("P1 HP: "+P[0].hp,100,350);
+  x.fillText("P2 HP: "+P[1].hp,100,380);
+
+  x.fillText("Press Attack!",300,200);
+ }
+
+ // ===== UI =====
+ x.fillStyle="white";
+ x.fillText("P1 Inv:"+P[0].inv.join(","),10,20);
+ x.fillText("Save:1 Load:2",10,40);
+
+ if(dialog){
+  x.fillStyle="black";
+  x.fillRect(200,350,400,100);
+  x.fillStyle="white";
+  x.fillText(dialog,220,400);
+ }
+}
+
+// ===== MUSIC =====
+let ac=new (window.AudioContext||window.webkitAudioContext)();
+function music(){
+ let o=ac.createOscillator(),g=ac.createGain();
+ o.type="sine"; o.frequency.value=180;
+ g.gain.value=0.05;
+ o.connect(g); g.connect(ac.destination);
+ o.start();
+}
+music();
+
+// ===== LOOP =====
+function loop(){update();draw();requestAnimationFrame(loop)}
+loop();
+</script>
+</body>
+</html>
